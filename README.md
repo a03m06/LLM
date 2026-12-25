@@ -88,3 +88,62 @@ During setup and experimentation, several real-world engineering and API integra
 ## Security & Git Hygiene
 * Stored all API credentials in `.env` (excluded from version control via `.gitignore`).
 * Revoked any API keys inadvertently exposed in terminal/editor screenshots during debugging.
+
+
+
+
+
+Git Workflow, Secret Leak Recovery & Troubleshooting Log
+
+During the final push of 02-llm-basics.ipynb and README.md to GitHub, several real-world Git version control issues and environment edge cases occurred. Below is the complete Root Cause Analysis (RCA), conceptual breakdown, and resolution log.
+
+1. Summary of Issues & Root Cause Analysis (RCA)
+
+
+ID	Issue / Symptom	Exact Error / Observation	Root Cause	Resolution
+RCA-07
+	GitHub Push Blocked by Secret Scanner	remote: error: GH013: Repository rule violations found (GITHUB PUSH PROTECTION)	Executed git add . before creating a .gitignore file, accidentally staging and committing .env (containing the API key) into local Git history.	Un-tracked .env using git rm --cached .env (preserving the local file) and excluded it via .gitignore.
+RCA-08
+	Second Commit Failed to Unblock git push	Push continued to fail with GH013 even after creating a new commit that removed .env.	git push transmits all unpushed commits in sequence. Because Commit 1 still contained .env, GitHub's scanner flagged Commit 1 even though Commit 2 deleted the file.	Rewrote/squashed the commit history so no commit in the chain ever contained .env.
+RCA-09
+	Pathspec Mismatch on git rm --cached	fatal: pathspec 'llm/.env' did not match any files	Terminal working directory was already inside the llm/ subdirectory (...\Sales_lisbon\llm>), making the llm/ prefix redundant.	Ran git rm --cached .env directly from inside the llm/ directory.
+RCA-10
+	Syntax Typos on git reset --soft	fatal: ambiguous argument '-HEAD2'	Typed -HEAD2 (with a leading hyphen and missing tilde) instead of HEAD~2.	Corrected syntax to HEAD~2.
+RCA-11
+	Revision Out-of-Bounds on HEAD~2	fatal: ambiguous argument 'HEAD~2': unknown revision or path not in the working tree	The llm/ folder was initialized as a standalone repository with only 2 commits total, meaning there was no 3rd ancestor commit (HEAD~2) to step back to.	Removed the hidden .git history folder (rmdir /s /q .git), re-initialized a fresh repository (git init -b main), and created a single clean commit.
+RCA-12
+	.gitignore Ignored on Windows	create mode 100644 .env — .env was still staged despite being written to .gitignore.	Creating .gitignore via Windows shell redirection (echo ".env" >> .gitignore) saved the file in UTF-16 encoding with null bytes, which Git cannot parse.	Deleted the broken file, generated a clean UTF-8 .gitignore via Python (open('.gitignore', 'w', encoding='utf-8').write('.env\n')), removed .env from cache, and amended the commit.
+
+1. Summary of Issues & Root Cause Analysis (RCA)Export to Sheets
+
+2. Key Git Concepts & Doubts Clarified
+
+• Why .gitignore is essential:
+	• Running git add . stages every file in the directory blindly. Listing .env inside .gitignore puts it on a permanent exclusion list so credentials are never accidentally packed into commits.
+• Why a normal follow-up commit cannot fix an exposed secret (--amend vs. new commit):
+	• Git commits act like sealed snapshots in a chronological chain. When pushing, GitHub inspects every commit in the push history—not just the latest state.
+	• Adding a second commit that deletes .env leaves the secret exposed in Commit 1. Using git commit --amend replaces the previous commit entirely rather than stacking a new one on top of it.
+• Why git rm --cached is safer than deleting the file:
+	• git rm --cached .env removes the file only from Git's staging index while keeping the actual .env file intact on the local hard drive so the notebook continues to run.
+• Why Windows shell redirection (>>) breaks .gitignore:
+	• Windows PowerShell/CMD defaults to UTF-16 LE encoding when redirecting text with >>. Git requires .gitignore files to be encoded in UTF-8 (or ASCII) to recognize file patterns.
+
+3. Clean Recovery Commands Reference
+
+bash
+# 1. Remove .env from Git tracking without deleting the local file
+git rm --cached .env
+
+# 2. Generate a valid UTF-8 .gitignore file
+python -c "open('.gitignore', 'w', encoding='utf-8').write('.env\n')"
+
+# 3. Stage .gitignore and rewrite the previous commit cleanly
+git add .gitignore
+git commit --amend -m "Complete W2 LLM basics notebook and notes"
+
+# 4. Verify .env is excluded from the commit before pushing
+git show --stat
+
+# 5. Push clean history to GitHub
+git push -u origin main
+Use code with caution.
